@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>騎乘地圖</title><link rel="stylesheet" href="leaflet.css"><script src="leaflet.js"></script><link rel="stylesheet" href="maplibre-gl.css"><script src="maplibre-gl.js"></script><script src="leaflet-maplibre-gl.js"></script>
+<script>
+// App 用網址帶進目前的外觀
+const Q=new URLSearchParams(location.search);for(const k of['bg','card','line','muted','accent','picked','onaccent'])if(/^[0-9a-f]{6}$/.test(Q.get(k)||''))document.documentElement.style.setProperty('--'+k,'#'+Q.get(k));
+if(Q.get('r'))document.documentElement.style.setProperty('--r',(+Q.get('r')||0)+'px');if(['cockpit','minimal','glass'].includes(Q.get('font'))){document.documentElement.classList.add('own');const f=new FontFace('AppNumbers','url('+Q.get('font')+'.ttf)');document.fonts.add(f);f.load()}
+</script>
+<style>
+@font-face{font-family:Num;src:url(cockpit.ttf)}
+:root{--r:14px;--num:italic 700;--face:'sans-serif-condensed','Roboto Condensed',sans-serif;--bg:#121417;--card:#1d2126;--line:#313840;--text:#f4f4f1;--muted:#a3acb6;--accent:#ff6b1a;--picked:#4a2f24;--onaccent:#101214}
+html.own{--num:normal 600;--face:AppNumbers,Num,sans-serif}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:sans-serif;overflow:hidden}
+#map{position:absolute;inset:0;background:var(--bg)}
+.raster .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.4)}
+.leaflet-container{font:inherit}.leaflet-container .leaflet-control-attribution{background:var(--bg);color:var(--muted)}.leaflet-control-attribution a{color:var(--muted)}
+button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:var(--r);-webkit-tap-highlight-color:transparent}
+#top{position:absolute;z-index:1000;left:16px;right:16px;top:var(--t,12px);display:flex;gap:8px}
+#range{display:flex;flex:1;border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:hidden}
+#range button{flex:1;height:46px;border:0;border-radius:0;background:none;font-size:15px;color:var(--muted)}
+#range button[aria-pressed=true]{background:var(--picked);color:var(--text);font-weight:600}
+#spots{height:48px;padding:0 14px;font-size:15px;color:var(--muted);white-space:nowrap}#spots[aria-pressed=true]{background:var(--picked);border-color:var(--accent);color:var(--text)}
+#sum{position:absolute;z-index:1000;left:16px;top:calc(var(--t,12px) + 58px);padding:10px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);font-size:14px;color:var(--muted)}
+#sum b{font:var(--num) 20px/1 var(--face);color:var(--text)}
+#none{position:absolute;z-index:1000;left:24px;right:24px;top:40%;padding:22px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);text-align:center;font-size:16px;line-height:1.6;display:none}
+.spot{display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;background:var(--bg);border:3px solid var(--accent);color:var(--text);font:var(--num) 15px/1 var(--face)}
+.leaflet-popup-content-wrapper{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 24px #000a}
+.leaflet-popup-tip{background:var(--card);border:1px solid var(--line)}.leaflet-popup-content{margin:0;width:264px!important;line-height:1.4}
+.leaflet-container a.leaflet-popup-close-button{width:42px;height:42px;font:24px/42px sans-serif;color:var(--muted)}
+.pop{padding:14px 16px 16px}.pop h2{margin:0;font-size:17px;display:flex;align-items:center;gap:9px}.pop h2 i{flex:none;width:12px;height:12px;border-radius:50%}
+.pop .nums{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;margin:12px 0 4px}.pop .nums span{font-size:12.5px;color:var(--muted)}.pop .nums b{display:block;font:var(--num) 25px/1.1 var(--face);color:var(--text);white-space:nowrap}.pop .nums b.zh{font:600 18px/27px sans-serif}
+.pop p{margin:10px 0 12px;font-size:15px}.pop small{color:var(--muted);font-size:13px}
+.go{display:block;width:100%;height:50px;border:0;background:var(--accent);color:var(--onaccent);font-size:17px;font-weight:700}
+.flip{display:flex;align-items:center;justify-content:space-between;margin:0 34px 10px 0;font-size:14px;color:var(--muted)}.flip button{width:52px;height:42px;font-size:20px;line-height:1}
+.sg{display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;border:4px solid #e0342f;background:#fff;color:#111;font:700 13px/1 sans-serif}.te{display:flex;align-items:center;justify-content:center;border-radius:6px;background:#ffc145;color:#141414;font:700 12px/1 sans-serif}
+#sum svg{display:block;margin-top:6px}#sum small{display:block;font-size:12px;margin-bottom:2px}#sum b{font-size:27px!important}
+#key{position:absolute;z-index:1000;left:0;right:var(--x,0px);bottom:calc(var(--b,12px) + 8px);display:flex;gap:12px;justify-content:center;font-size:12px;color:#d3d9df;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none}#key i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.leaflet-bottom{bottom:var(--b,0px)}.leaflet-bottom.leaflet-right{right:var(--x,0px)}.leaflet-container .leaflet-control-attribution{background:none!important;font-size:9px;opacity:.75;margin-bottom:26px!important}
+#mine{position:absolute;z-index:1000;right:calc(var(--x,0px) + 16px);top:calc(var(--t,12px) + 58px);width:50px;height:50px;display:flex;align-items:center;justify-content:center}
+.here{border-radius:50%;background:var(--accent);border:3px solid #fff;box-sizing:border-box;box-shadow:0 0 0 12px color-mix(in srgb,var(--accent) 25%,transparent)}
+@media(max-width:370px){#range button,#spots{font-size:12px;padding-inline:7px}#top{gap:4px}}#none{pointer-events:none;top:calc(var(--t,0px) + (100% - var(--t,0px) - var(--b,0px)) * .60);transform:translateY(-50%);padding:11px 12px;font-size:14px;left:18%;right:calc(var(--x,0px) + 18%)}.leaflet-popup-content-wrapper{max-height:55vh;overflow:auto}</style></head><body>
+<div id="map"></div>
+<div id="top"><div id="range"><button data-d="0" aria-pressed="true">全部</button><button data-d="30" aria-pressed="false">近 30 天</button><button data-d="7" aria-pressed="false">近 7 天</button></div><button id="spots" aria-pressed="false">去過</button></div>
+<div id="sum"></div><button id="mine" aria-label="回到我的位置"><svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button><div id="key"></div><div id="none"></div>
+<script src="base.js"></script><script>
+const $=id=>document.getElementById(id);let all=[],shown=[],days=0,spots=false,first=true,layers=[],marks=[],pop=null,over=[];
+const map=L.map('map',{zoomControl:false,preferCanvas:true,zoomSnap:.25}).setView([23.9,120.9],8);
+baseMap(map);
+const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e};
+const meters=(a,b)=>Math.hypot((a[0]-b[0])*111195,(a[1]-b[1])*111195*Math.cos(a[0]*Math.PI/180));
+/** 每趟一個顏色：相鄰的兩趟色相差 137 度，不容易搞混。新增紀錄時舊的顏色不變。 */
+const hue=i=>`hsl(${(20+i*137.5)%360} ${i%2?72:88}% ${i%3===1?72:62}%)`;
+const day=f=>new Date(+f.slice(0,4),+f.slice(4,6)-1,+f.slice(6,8));
+async function load(){
+  try{all=parent.mapRides()}catch(e){all=[]}
+  all.forEach((r,i)=>{r.c=hue(i);r.i=i;r.g=bands(r.s)});all=all.filter(r=>r.km>=.1); // 原地測試的不放上地圖
+  draw();
+}
+/** 同一種顏色的路段收在一起，每趟最多四條線。 */
+function bands(s){const g=new Map();for(const q of s){let l=null,k=null;for(let i=1;i<q.length;i++){const c=color(q[i][2]||0);if(c!==k){l=[q[i-1].slice(0,2)];k=c;if(!g.has(c))g.set(c,[]);g.get(c).push(l)}l.push(q[i].slice(0,2))}}return[...g]}
+/** 這個月每天騎多少。 */
+function month(){
+  const n=new Date(),k=n.getFullYear()+String(n.getMonth()+1).padStart(2,'0'),v=Array(n.getDate()).fill(0);let t=0;for(const r of all)if(r.f.startsWith(k)){v[+r.f.slice(6,8)-1]+=r.km;t+=r.km}
+  const m=Math.max(1,...v),w=Math.max(2.4,Math.min(8,112/v.length-1.6));
+  $('sum').innerHTML=`<small>這個月</small><b>${t<100?t.toFixed(1):Math.round(t)}</b> km<svg width="${Math.ceil(v.length*(w+1.6))}" height="30" aria-hidden="true">${v.map((q,i)=>`<rect x="${(i*(w+1.6)).toFixed(1)}" y="${(28-26*q/m).toFixed(1)}" width="${w}" height="${(2+26*q/m).toFixed(1)}" rx="1" fill="${i===v.length-1?'var(--accent)':'#6a7581'}"/>`).join('')}</svg>`;
+  $('sum').style.display=all.length?'':'none';
+}
+/** App 告訴網頁上下左右被蓋住多少。 */
+let PADS=[84,24,64];function inset(t,r,b){const s=document.documentElement.style;s.setProperty('--t',t+'px');s.setProperty('--x',r+'px');s.setProperty('--b',b+'px');$('top').style.right=(r+16)+'px';PADS=[t+60,r+24,b+40];if(!moved&&shown.length)fit()}
+let moved=false,here=null;for(const k of['touchstart','wheel'])map.getContainer().addEventListener(k,()=>{moved=true},{passive:true});
+/** 目前位置；go 為真時移過去。 */
+function me(a,o,go){if(!here)here=L.marker([a,o],{interactive:false,zIndexOffset:900,icon:L.divIcon({className:'here',iconSize:[22,22]})}).addTo(map);here.setLatLng([a,o]);if(go||!shown.length){moved=true;const z=Math.max(15,map.getZoom()),p=map.project([a,o],z).add([PADS[1]/2-12,(PADS[2]-PADS[0])/2]);map.setView(map.unproject(p,z),z)}}
+/** 規劃好的路線：其他路線變淡，終點放一個圓點。 */
+let plan=[];function goal(s,pts){
+  plan.forEach(l=>l.remove());plan=[];$('sum').style.visibility=$('top').style.visibility=$('key').style.visibility=s?'hidden':'';layers.forEach(l=>l.setStyle({opacity:s?l.o*.2:l.o}));$('none').style.visibility=s?'hidden':'';if(!s)return;
+  const p=decode(s),ac=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();close();
+  plan=[L.polyline(p,{color:'#0b0e11',weight:12,interactive:false}),L.polyline(p,{color:ac,weight:7,interactive:false}),L.marker(p[p.length-1],{interactive:false,icon:L.divIcon({className:'here',iconSize:[24,24]})})].map(l=>l.addTo(map));
+  for(const q of pts||[])plan.push(L.marker([q[0],q[1]],{interactive:false,zIndexOffset:300,icon:L.divIcon(q[2]?{className:'sg',html:String(q[2]),iconSize:[30,30]}:{className:'te',html:'執法',iconSize:[38,22]})}).addTo(map));
+  moved=true;map.fitBounds(L.latLngBounds(p),{paddingTopLeft:[30,PADS[0]-30],paddingBottomRight:[PADS[1]+50,PADS[2]],maxZoom:16});
+}
+map.on('contextmenu',e=>{parent.choosePoint(e.latlng.lat,e.latlng.lng,'地圖上的點')});
+$('mine').onclick=()=>{parent.locateHome()};
+function draw(){
+  const from=days?new Date(new Date().setHours(0,0,0,0)-(days-1)*864e5):0;shown=all.filter(r=>!days||day(r.f)>=from);
+  close();layers.concat(marks).forEach(l=>l.remove());layers=[];marks=[];
+  // 依時速上色：先畫一層光暈，再畫線
+  for(const[w,o]of[[12,.12],[3.5,.95]])for(const r of shown)for(const[c,g]of r.g){const l=L.polyline(g,{color:c,weight:w,opacity:o,lineCap:w>6?'butt':'round',interactive:false}).addTo(map);l.ride=r;l.o=o;layers.push(l)}
+  if(spots)places().forEach(p=>{
+    const n=p.rides.length,z=Math.min(44,24+n*2),m=L.marker(p.at,{icon:L.divIcon({className:'spot',html:n>1?String(n):'',iconSize:n>1?[Math.max(30,z),Math.max(30,z)]:[18,18]}),title:'來過 '+n+' 次'}).addTo(map);
+    m.on('click',()=>place(p));marks.push(m)});
+  month();$('key').innerHTML=shown.length?BANDS.map(z=>`<span><i style="background:${z[1]}"></i>${z[2]}</span>`).join(''):'';
+  $('none').style.display=shown.length?'none':'block';$('none').textContent=all.length?'這段時間沒有騎乘紀錄':'騎完第一趟，路線就會出現在這張地圖上。';
+  if(first&&shown.length){first=false;fit()}else if(first&&!all.length)first=false
+}
+function fit(){const b=L.latLngBounds([]);shown.forEach(r=>r.s.forEach(q=>q.forEach(p=>b.extend(p))));if(!b.isValid())shown.forEach(r=>r.p.forEach(p=>b.extend([p[0],p[1]])));if(b.isValid())map.fitBounds(b,{paddingTopLeft:[24,PADS[0]],paddingBottomRight:[PADS[1],PADS[2]],maxZoom:16,animate:false})}
+/** 起點、終點，和停留 3 分鐘以上的地方；150 公尺內算同一個。 */
+function places(){
+  const out=[];
+  for(const r of shown)for(const q of r.p){
+    let p=out.find(o=>meters(o.at,q)<150);if(!p)out.push(p={at:[q[0],q[1]],rides:[],stay:0,n:0});
+    p.n++;p.at=[p.at[0]+(q[0]-p.at[0])/p.n,p.at[1]+(q[1]-p.at[1])/p.n];if(!p.rides.includes(r))p.rides.push(r);p.stay=Math.max(p.stay,q[2]);
+  }
+  return out;
+}
+/** 點到這條路線的畫面距離，和路線上最近的那一點。 */
+function near(r,pt){
+  let best=1/0,at=null;
+  for(const s of r.s){let a=null;for(const c of s){const b=map.latLngToContainerPoint(c);if(a){const x=b.x-a.x,y=b.y-a.y,n=x*x+y*y,t=n?Math.max(0,Math.min(1,((pt.x-a.x)*x+(pt.y-a.y)*y)/n)):0,q=L.point(a.x+t*x,a.y+t*y),d=q.distanceTo(pt);if(d<best){best=d;at=q}}a=b}}
+  return{r,d:best,at};
+}
+map.on('click',e=>{
+  const hits=shown.map(r=>near(r,e.containerPoint)).filter(h=>h.d<=24);if(!hits.length)return close();
+  const min=Math.min(...hits.map(h=>h.d));hits.sort((a,b)=>(a.d>min+6)-(b.d>min+6)||b.r.i-a.r.i);
+  ask(hits.map(h=>h.r),map.containerPointToLatLng(hits[0].at),0);
+});
+/** 點下去的小視窗：這趟的簡略資訊，問要不要看回放。好幾趟疊在一起時可以左右切換。 */
+function ask(list,at,k){
+  const r=list[k],box=el('div','pop');
+  if(list.length>1){const f=el('div','flip'),a=el('button','','‹'),b=el('button','','›');a.setAttribute('aria-label','上一趟');b.setAttribute('aria-label','下一趟');a.onclick=()=>ask(list,at,(k+list.length-1)%list.length);b.onclick=()=>ask(list,at,(k+1)%list.length);f.append(a,el('span','',`共 ${list.length} 趟　${k+1}/${list.length}`),b);box.append(f)}
+  const h=el('h2'),dot=el('i');dot.style.background=r.c;h.append(dot,r.t);
+  const n=el('div','nums');for(const[v,s,c]of[[r.km.toFixed(1)+' km','距離',''],[r.time,'時間','zh'],[r.max,'最高時速','']]){const d=el('div');d.append(el('b',c,v),el('span','',s));n.append(d)}
+  const go=el('button','go','看這趟回放');go.onclick=()=>{parent.replayRide(r.index)};
+  box.append(h,n,el('p','','要看這次騎乘嗎？'),go);open(box,at);light(r);
+}
+function place(p){
+  const n=p.rides.length,box=el('div','pop'),list=[...p.rides].reverse();box.append(el('h2','',`來過 ${n} 次`));
+  const t=el('p','','最近一次　'+list[0].t);if(p.stay)t.append(el('br'),el('small','','騎乘途中最久停 '+(p.stay<60?p.stay+' 分鐘':Math.floor(p.stay/60)+' 小時 '+p.stay%60+' 分')));
+  const go=el('button','go',n>1?`看這 ${n} 趟`:'看這趟');go.onclick=()=>ask(list,L.latLng(p.at),0);box.append(t,go);open(box,L.latLng(p.at));
+}
+function open(box,at){if(pop){const o=pop;pop=null;o.remove()}dim(null);pop=L.popup({closeButton:true,maxWidth:264,minWidth:264,autoPanPaddingTopLeft:[12,PADS[0]],autoPanPaddingBottomRight:[PADS[1],PADS[2]]}).setLatLng(at).setContent(box);const me=pop;pop.on('remove',()=>{if(pop===me){pop=null;dim(null)}});pop.openOn(map)}
+function close(){if(pop)map.closePopup(pop)}
+/** 選中的那趟加粗加白邊，其他變淡。 */
+function light(r){dim(r);over=[L.polyline(r.s,{color:'#fff',weight:10,interactive:false}),L.polyline(r.s,{color:r.c,weight:6,interactive:false})].map(l=>l.addTo(map))}
+function dim(r){over.forEach(l=>l.remove());over=[];layers.forEach(l=>l.setStyle({opacity:r&&l.ride!==r?l.o*.25:l.o}))}
+document.querySelectorAll('#range button').forEach(b=>b.onclick=()=>{days=+b.dataset.d;document.querySelectorAll('#range button').forEach(o=>o.setAttribute('aria-pressed',o===b));draw();if(shown.length)fit()});
+$('spots').onclick=()=>{spots=!spots;$('spots').setAttribute('aria-pressed',spots);draw()};
+load();parent.mapLoaded?.(window);
+</script></body></html>

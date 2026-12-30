@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>騎乘地圖</title><link rel="stylesheet" href="maplibre-gl.css"><script src="maplibre-gl.js"></script>
+<script>
+const Q=new URLSearchParams(location.search);for(const k of['bg','card','line','muted','accent'])if(/^[0-9a-f]{6}$/.test(Q.get(k)||''))document.documentElement.style.setProperty('--'+k,'#'+Q.get(k));
+</script><script src="base.js"></script>
+<style>
+:root{--bg:#121417;--card:#1d2126;--line:#313840;--muted:#a3acb6;--accent:#ff6b1a}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;font-family:sans-serif}
+#map{position:absolute;inset:0;background:var(--bg)}
+.me{width:64px;height:64px}
+.sg{display:flex;align-items:center;justify-content:center;width:32px;height:32px;box-sizing:border-box;border-radius:50%;border:5px solid #e0342f;background:#fff;color:#111;font:700 14px/1 sans-serif}
+.sg.main{width:44px;height:44px;border-width:7px;font-size:18px;z-index:3;box-shadow:0 2px 8px #000a}.te.main{font-size:15px;padding:5px 10px;z-index:3;box-shadow:0 2px 8px #000a}.other{opacity:.4!important;font-size:11px}.sg.other{width:24px;height:24px;border-width:4px}
+.te{padding:3px 7px;border-radius:7px;background:#ffc145;color:#141414;font:700 12px/1.3 sans-serif}
+#back{position:absolute;z-index:5;right:14px;display:none;height:48px;padding:0 18px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:#fff;font:600 16px sans-serif}
+.maplibregl-ctrl-attrib{background:none!important;color:var(--muted)!important;font-size:10px!important}
+</style></head><body><div id="map"></div><button id="back">回到我這</button>
+<script>
+const $=id=>document.getElementById(id),D=Math.PI/180;let map=null,me=null,cur=null,from=null,to=null,t0=0,span=1000,follow=true,wake=0,raf=0,last=0,trail=[],signs=[],pts=[],seen=[0,0],pad={top:0,right:0,bottom:0,left:0},ready=false,placed='';
+const meters=(a,b)=>Math.hypot((a[1]-b[1])*111195,(a[0]-b[0])*111195*Math.cos(a[1]*D));
+const zoomFor=v=>v<30?17:v<60?17-(v-30)/30*.7:Math.max(15.3,16.3-(v-60)/40);
+try{
+  map=new maplibregl.Map({container:'map',style:nightStyle(true),center:[121,23.9],zoom:7,pitch:0,maxPitch:65,attributionControl:false,fadeDuration:0,pixelRatio:Math.min(2,devicePixelRatio||1)});
+  map.addControl(new maplibregl.AttributionControl({compact:false}),'top-left');
+  map.on('load',()=>parent.driveReady?.(window));
+  map.on('error',e=>{if(!ready&&e.error)parent.driveError?.(window)});
+  map.on('style.load',()=>{
+    map.addSource('trail',{type:'geojson',data:line()});
+    map.addSource('way',{type:'geojson',data:wayLine()});for(const[id,c,w]of[['way-edge','#0b0e11',17],['way',getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),11]])map.addLayer({id,type:'line',source:'way',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':c,'line-width':w}},'n-small');
+    const look=(id,w,o)=>map.addLayer({id,type:'line',source:'trail',layout:{'line-cap':w>9?'butt':'round','line-join':'round'},paint:{'line-color':['get','c'],'line-width':w,'line-opacity':o}},'n-small');
+    look('glow',20,.2);look('trail',7,1);ready=true;
+  });
+  const free=()=>{follow=false;$('back').style.display='block';clearTimeout(wake);wake=setTimeout(back,12000)};
+  map.on('dragstart',free);map.on('zoomstart',e=>{if(e.originalEvent)free()});
+  const e=document.createElement('div');e.className='me';
+  e.innerHTML='<svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="30" fill="var(--accent)" fill-opacity=".22"/><path d="M32 8L50 50 32 41.5 14 50z" fill="var(--accent)" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/></svg>';
+  me=new maplibregl.Marker({element:e,rotationAlignment:'map',pitchAlignment:'map'});
+}catch(e){map=null} // 太舊的手機畫不出地圖，時速與傾角由 App 自己畫，不受影響
+/** 導航的路線與終點。 */
+let way=[],flag=null;const wayLine=()=>({type:'FeatureCollection',features:way.length>1?[{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:way}}]:[]});
+let onWay=[];function route(s,p){
+  onWay=p||[];if(map&&cur)near(cur.x,cur.y);
+  way=s?decode(s).map(p=>[p[1],p[0]]):[];if(!map)return;if(ready)map.getSource('way').setData(wayLine());if(flag)flag.remove();flag=null;
+  if(way.length){const e=document.createElement('div');e.style.cssText='width:26px;height:26px;border-radius:50%;box-sizing:border-box;background:#fff;border:7px solid var(--accent)';flag=new maplibregl.Marker({element:e}).setLngLat(way[way.length-1]).addTo(map)}
+}
+function back(){follow=true;$('back').style.display='none';if(cur)look(cur)}
+$('back').onclick=back;
+/** 走過的路線依時速上色，同色的連成一段。 */
+function line(){
+  const f=[];let s=null;
+  for(let i=1;i<trail.length;i++){const a=trail[i-1],b=trail[i];if(!a||!b){s=null;continue}const c=color(b[2]);if(!s||s.properties.c!==c){s={type:'Feature',properties:{c},geometry:{type:'LineString',coordinates:[[a[0],a[1]]]}};f.push(s)}s.geometry.coordinates.push([b[0],b[1]])}
+  return{type:'FeatureCollection',features:f};
+}
+function look(p){map.jumpTo({center:[p.x,p.y],bearing:p.b,zoom:p.z,pitch:p.v===undefined?55:55,padding:pad})}
+/** App 給的留白：儀表蓋住的範圍，車子要畫在剩下的地方偏下面。 */
+function inset(top,right,bottom,left){const h=innerHeight-top-bottom;pad={top:top+h*.42,right,bottom,left};$('back').style.top=(innerHeight-bottom-64)+'px';$('back').style.right=(right+14)+'px';if(map){map.resize();if(cur&&follow)look(cur)}}
+/** 每次定位呼叫一次。畫面在兩次定位之間平滑移動，停著就不重畫，省電。 */
+function fix(lat,lon,brg,v){
+  if(!map)return;const b=brg<0?(to?to.b:0):brg,n={x:lon,y:lat,b,z:zoomFor(v),v},e=trail[trail.length-1];
+  if(!e||meters(e,[lon,lat])>300)trail.push(null);
+  if(!e||meters(e,[lon,lat])>4){trail.push([lon,lat,v]);if(ready)map.getSource('trail').setData(line())}
+  const now=performance.now();if(!cur||meters([cur.x,cur.y],[lon,lat])>300){cur=n;from=to=n;me.setLngLat([lon,lat]).setRotation(b).addTo(map);if(follow)look(n)}
+  else{from=cur;to=n;span=Math.max(300,Math.min(1500,now-t0));t0=now;if(!raf)raf=requestAnimationFrame(step)}
+  if(meters(seen,[lon,lat])>400)near(lon,lat);
+}
+function step(now){
+  raf=0;if(document.hidden)return;
+  if(now-last<30){raf=requestAnimationFrame(step);return}last=now;
+  const k=Math.min(1,(now-t0)/span),d=((to.b-from.b)%360+540)%360-180,m=(a,b)=>a+(b-a)*k;
+  cur={x:m(from.x,to.x),y:m(from.y,to.y),b:from.b+d*Math.min(1,k*1.3),z:m(from.z,to.z),v:to.v};
+  me.setLngLat([cur.x,cur.y]).setRotation(cur.b);if(follow)look(cur);
+  if(k<1)raf=requestAnimationFrame(step);
+}
+/** 只放附近 3 公里的測速點與科技執法。 */
+function near(x,y){
+  seen=[x,y];signs.forEach(s=>s.remove());signs=[];
+  const put=(p,main)=>{const e=document.createElement('div');e.className=(p[2]?'sg':'te')+(main?' main':way.length?' other':'');e.textContent=p[2]||(main?'科技執法':'執法');signs.push(new maplibregl.Marker({element:e,anchor:'center'}).setLngLat([p[1],p[0]]).addTo(map))};
+  // 導航中：會經過的放大、全程都標；其他的縮小變淡
+  const same=new Set(onWay.map(p=>p.slice(0,2).join()));
+  for(const p of pts)if(!same.has(p.slice(0,2).join())&&meters([p[1],p[0]],[x,y])<3000)put(p,false);
+  for(const p of onWay)if(meters([p[1],p[0]],[x,y])<15000)put(p,true);
+}
+if(map){
+  Promise.resolve(new Response(JSON.stringify(parent.drivePoints()))).then(r=>r.json()).then(a=>{pts=a;if(cur)near(cur.x,cur.y)}).catch(()=>{});
+  Promise.resolve(new Response('')).then(r=>r.ok?r.text():'').then(s=>{ // 這趟已經走過的
+    const old=[];let e=null;for(const q of s.split('\n').slice(1)){const f=q.split(',');if(f.length!==5||!f[1])continue;const p=[+f[2],+f[1],+f[3]];if(!isFinite(p[0]+p[1]+p[2]))continue;if(e&&meters(e,p)<5)continue;if(e&&meters(e,p)>300)old.push(null);old.push(p);e=p}
+    trail=old.concat(trail);if(ready)map.getSource('trail').setData(line())}).catch(()=>{});
+}
+if(!map)parent.driveError?.(window);</script></body></html>

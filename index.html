@@ -1,0 +1,115 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d1220"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="LeanHUD"><meta name="apple-mobile-web-app-status-bar-style" content="black"><link rel="icon" href="icon192.png"><link rel="apple-touch-icon" href="icon180.png"><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="four.css"><title>LeanHUD</title>
+<header><button id="home">‹ LeanHUD</button><small id="state">模擬騎乘</small><button id="settings" aria-label="設定和紀錄">☰</button></header>
+<section id="dashboard" hidden>
+<svg id="dashArt" role="img" aria-label="全螢幕速度及傾角儀表"></svg>
+<small id="dashState"></small><button id="shrink">縮小</button><button id="stopDash">結束並儲存</button>
+</section>
+<main><div id="map"></div><div id="hint" hidden>底圖無法載入 · 僅顯示軌跡</div>
+<section id="hud"><svg id="gauge" viewBox="0 0 170 134" aria-hidden="true"></svg><div class="read"><div><b id="speed">48</b><label>km/h</label></div><div class="tilt"><svg viewBox="0 0 120 75"><path d="M8 62 A52 52 0 0 1 112 62" fill="none" stroke="#647578" stroke-width="6" stroke-dasharray="2 5"/><path id="needle" d="M57 24 L60 4 L63 24" fill="#c0ff42"/></svg><em id="angle">0°</em><label id="side">傾角估計</label></div></div><div id="peaks"><span id="peakL">左 --°</span><span id="peakR">右 --°</span></div><div id="notice">模擬資料</div></section>
+<button id="restoreHUD" hidden>顯示隱藏的視窗</button>
+<aside><button id="center" aria-label="定位跟隨">◎</button><button id="expand" aria-label="切換全螢幕儀表">⛶</button><button id="zero">歸零</button></aside></main>
+<footer><div><label>里程 KM</label><output id="km">0.00</output></div><div><label>騎乘時間</label><output id="clock">00:00</output></div><button id="start">開始</button></footer>
+<dialog id="panel" aria-label="調整懸浮視窗">
+<div class="stepper"><div>大小<output id="scalePct"></output></div><button data-option="size" data-delta="-10" aria-label="縮小儀表">−</button><button data-option="size" data-delta="10" aria-label="放大儀表">+</button></div>
+<div class="stepper"><div>透明度<output id="clearPct"></output></div><button data-option="alpha" data-delta="10" aria-label="降低透明度">−</button><button data-option="alpha" data-delta="-10" aria-label="提高透明度">+</button></div>
+<div class="panelKeys"><button id="hideHUD">隱藏</button><button id="end">結束並儲存</button><button id="close">完成</button></div>
+<div hidden><input id="size" type="range" min="60" max="170" value="100"><input id="alpha" type="range" min="0" max="100" value="70"><input type="checkbox" id="voice"><button id="demo"></button></div>
+</dialog>
+<script src="leaflet.js"></script><div id="shell">
+<div id="pages">
+<article id="ride">
+<div id="homeMap"></div><div id="mast">
+<div class="brand"><h1>LeanHUD</h1><button class="car"><span id="bikeName">我的車</span></button></div>
+<button id="where"><span id="whereText">要去哪裡？</span></button>
+<div id="firstRide"><button id="setupLocation">定位</button><button id="quickDemo">模擬騎乘</button></div><p id="ready">完成下面的步驟就能出發。</p>
+</div>
+<div id="actions">
+<div id="navPlan" hidden>
+<div class="planLine"><strong id="destName"></strong><button id="cancelPlan">取消導航</button></div>
+<div class="plates"><button id="lightPlate">白牌</button><button id="heavyPlate">黃牌、紅牌</button></div>
+<div id="planInfo" role="status"></div><div id="planWarning"></div>
+</div>
+<div class="group" id="initSteps" hidden>
+<button class="row" id="loc">允許精確位置 <small>設定</small></button>
+<button class="row" id="overlay">懸浮視窗 <small>App 內顯示</small></button>
+<button class="row" id="cal">歸零：車扶正、把手打直 <small>設定</small></button>
+</div>
+<div id="last"></div>
+<button id="go" class="primary">開始騎乘</button>
+<div class="pair"><button id="cal2">歸零<small id="whenZero"></small></button><button id="rideMode">騎乘畫面<small id="openWhat"></small></button><button id="find">找車<small id="parked"></small></button></div>
+</div>
+
+</article>
+<article hidden id="history">
+<h1>騎乘紀錄</h1>
+<div class="pair" id="shortcuts"><button id="month">每月統計<small>里程、路線、時間</small></button><button id="fuel">加油紀錄<small>油耗和花費</small></button></div>
+<div id="trips"></div>
+<h3>朋友的紀錄</h3><button class="row" id="importBtn">匯入朋友的紀錄 <small>CSV ›</small></button><input type="file" accept=".csv,text/csv" hidden id="file"><div id="friends"></div>
+</article>
+<article hidden id="atlas"><div class="statsHeader"><button id="statsBack" aria-label="返回紀錄" hidden>‹</button><h1>每月統計</h1></div><div id="insights"></div></article>
+<article hidden id="prefs">
+<h1>設定</h1>
+<div class="group"><button class="row" id="appearance">外觀：樣式和顏色<small id="themeTitle"></small></button><div id="looks" hidden><h3>樣式</h3><div class="group pad">
+<div id="styles"></div><select id="target" aria-label="顏色設定"><option>整個 App</option><option>HUD</option></select><div id="colors"></div><button id="defaultColor">樣式預設</button><button id="glassWhite">霧面玻璃・白色</button>
+</div>
+</div><button class="row car">我的車 <small id="carLabel">設定我的車</small></button>
+<label class="row">車牌（導航用）<select id="plate"><option>白牌、綠牌</option><option>黃牌、紅牌</option></select></label>
+<p>白牌避開快速道路，左轉時留意兩段式左轉標誌。兩種規劃都排除國道，請依現場標誌行駛。</p>
+<label class="row">開機動畫<input id="boot" type="checkbox"></label></div>
+<h3>螢幕方向</h3>
+<div class="group"><div class="row">方向<small>跟著手機</small></div><p>改成橫放或直放騎，都要重新歸零。</p></div>
+<h3>出發時</h3><div class="group">
+<label class="row">騎乘畫面<select id="opens"><option>LeanHUD 地圖</option><option>全螢幕儀表</option><option>地圖＋HUD</option></select></label>
+<button id="simulate" class="row">模擬騎乘 <small>預覽 ›</small></button><p>長按首頁地圖選目的地。導航語音請開啟下方「語音播報」。規劃時會將起點和目的地傳送至 Valhalla，搜尋字詞傳送至 Photon。路線僅供參考，請依現場交通標誌行駛。</p></div>
+<h3>測速照相</h3><div class="group">
+<label class="row">測速照相提醒<input type="checkbox" id="cameraOn" checked></label>
+<p id="cameraInfo">正在讀取固定測速點…</p>
+<label class="row">第一次提醒<select id="far"><option value="800">800 公尺前</option><option value="500">500 公尺前</option><option value="300" selected>300 公尺前</option><option value="200">200 公尺前</option></select></label>
+<label class="row">第二次提醒<select id="near"><option value="0">不提醒</option><option value="150" selected>150 公尺前</option><option value="100">100 公尺前</option><option value="50">50 公尺前</option></select></label>
+</div>
+<h3>科技執法</h3><div class="group"><label class="row">科技執法提醒<input type="checkbox" id="techOn" checked></label>
+<p>4.0 隨附 215 處點位，含闖紅燈、不讓行人、違規停車等。每趟每處播報一次。</p></div>
+<h3>語音</h3><div class="group">
+<label class="row">語音播報<input type="checkbox" id="speak"></label>
+<label class="row">聲音<select id="narrator"><option value="">系統預設</option></select></label>
+<label class="row">語速<input type="range" id="rate" min=".5" max="2" step=".1" value="1"><small id="rateText"></small></label>
+<button class="row" id="tryVoice">試聽測速播報<small>▶</small></button></div>
+<h3>其他提醒</h3><div class="group"><label class="row">傾角超過 30 度時播報<input type="checkbox" id="leanWarn"></label></div>
+<h3>懸浮視窗</h3><div class="group">
+<label class="row" for="hudScale">HUD 大小<small id="sizeText"></small></label>
+<input id="hudScale" type="range" min="60" max="170">
+<button class="row" id="adjust">調整大小與透明度<small>›</small></button>
+<label class="row">天黑自動調暗<input type="checkbox" id="night"></label>
+<p>開啟後，當地時間晚上 6 點至早上 6 點會調暗騎乘畫面。</p>
+<label class="row">音樂控制<input type="checkbox" id="musicEnabled"></label>
+<button class="row" id="pickSongs">選擇音樂檔案<small id="songCount">尚未選擇 ›</small></button>
+<input type="file" multiple accept="audio/*,.m4a,.mp3" hidden id="songs">
+<p>停車時從「檔案」選歌，在騎乘地圖播放。只在本機使用，關閉網頁後需重新選擇。儲存騎乘時，歌名與播放時間會一併存入本機統計。無法讀取其他 App 的播放狀態。</p>
+<p>點一下儀表可以調整大小、透明度或隱藏。僅能浮在 App 內建地圖上。</p></div>
+<h3>安裝與權限</h3><div class="group"><button class="row" id="install">加到主畫面<small></small></button><button id="askGPS" class="row">精確位置<small>檢查</small></button><button id="askMotion" class="row">動作與方向感測<small>檢查</small></button></div>
+<h3>關於</h3>
+<p>測速資料取自<a href="https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/EA5E6FCD-B82D-43B7-A5CF-E9893253187E/resource/2B64168A-A7EF-446F-A7BC-45BC2A51632C/download" target="_blank" rel="noopener">內政部警政署固定式測速照相設置點</a>，依<a href="https://data.gov.tw/license" target="_blank" rel="noopener">政府資料開放授權條款第 1 版</a>整理。資料為本版快照。僅顯示附近點位直線距離，未判定車道、拍攝方向或實際道路速限。請以現場標誌為準。傾角只估算手機傾斜，請停車操作。</p>
+<button class="row" id="reset">全部恢復預設</button>
+<p>LeanHUD 4.0.2 · iPhone 網頁測試版　作者 @png_1023._</p>
+<p>鎖屏或切到別的 App 會停止記錄。騎到一半每 10 秒存一次，被關掉也能接回來。紀錄只在這支手機，移除主畫面圖示或清除網站資料會一起刪掉，重要的請匯出。地圖由 OpenFreeMap 或 OpenStreetMap 提供，會請求所在區域圖磚。</p>
+</article>
+</div>
+<nav id="tabs"></nav>
+</div>
+<div id="viewer" hidden><button id="back" aria-label="返回">‹</button><iframe id="frame" title="騎乘回放"></iframe></div>
+<dialog id="detail"><button id="dismiss">✕</button><h2 id="title"></h2><div id="content"></div></dialog>
+<section id="drive" hidden>
+<div id="moving"></div><div id="guidance" hidden><b id="turnIn"></b><div id="turn"></div></div>
+<section id="player" hidden aria-label="本機音樂">
+<audio id="audio" preload="metadata"></audio>
+<div class="nowPlaying"><div id="note">♫</div><div><div id="songTitle"></div><small id="songStatus"></small></div></div>
+<div class="seek"><time id="elapsed">0:00</time><input type="range" id="seek" min="0" max="1000" value="0" aria-label="播放位置"><time id="length">0:00</time></div>
+<div id="transport"><button id="rewind" aria-label="倒退十秒">−10</button><button id="prevSong" aria-label="上一首">|◀</button><button id="play" aria-label="播放">▶</button><button id="nextSong" aria-label="下一首">▶|</button><button id="forward" aria-label="快轉十秒">+10</button></div>
+</section>
+<div id="instruments"><div id="driveState"></div>
+<div class="speedRow"><div id="signBox"></div><svg id="driveDial" viewBox="0 0 390 226"></svg><button id="driveAngle" aria-label="傾角，停車後點選歸零"></button></div>
+<div id="measurements"></div>
+<div id="driveKeys"><button id="onlyDash">只看儀表</button><button id="finishDrive">結束並儲存</button></div></div>
+</section>
+<script src="store.js"></script><script src="heading.js"></script><script src="location.js"></script><script src="app.js"></script><script src="gauge.js"></script><script src="original.js"></script><script src="ride-ui.js"></script><script src="music.js"></script><script src="four.js"></script><script src="web.js"></script>
+</html>
